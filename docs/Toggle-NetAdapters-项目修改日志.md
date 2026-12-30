@@ -111,23 +111,51 @@
 - 其余逻辑（checkbox 状态保持、单卡翻转、Wi-Fi 重连、通用网卡识别）与 v3.0.2 完全一致。
 - 语法 0 错误；`Toggle-NetAdapters-Web-v3.0.3.exe` 已用 ps2exe 重编译（46,080 字节，`-requireAdmin`）。
 
-### 3.12 `Toggle-NetAdapters-Web-v3.0.4.ps1` / `.exe`（当前最新版）
+### 3.12 `Toggle-NetAdapters-Web-v3.0.4.ps1` / `.exe`
 - 问题：用户反馈 v3.0.3 只枚举出 WLAN，怀疑与 Windows 更新有关。
 - 诊断：本机 `Get-NetAdapter -Physical` 显示以太网 2（Realtek USB GbE）状态为 `Not Present`，PnP 设备一度为 Error/ProblemCode 22（设备级禁用），随后被系统重新枚举恢复为 OK。而 v3.0.2~v3.0.3 的 `Get-TargetAdapters` 有 `Status -ne 'Not Present'` 过滤条件，把该网卡直接剔除，所以页面只剩 WLAN。枚举逻辑本身未被 v3.0.3 改动。
 - 修复：去掉 `Status -ne 'Not Present'` 一刀切过滤，`Get-TargetAdapters` 只排除蓝牙 PAN，全部物理网卡都列出。新增 `Test-DeviceDisabledById` 统一 ProblemCode 22 判断（`Get-AdapterInfo` 也改用它），使设备级禁用的网卡仍能正确标记、供翻转恢复。
 - 验证：实测 `/api/status` 返回三张卡——以太网(14, Disconnected)、WLAN(13, Up)、以太网 2(10, Up)；语法 0 错误。
 - `Toggle-NetAdapters-Web-v3.0.4.exe` 用 ps2exe 重编译（46,592 字节，`-requireAdmin`）。
 
-### 3.13 `Enable-WLAN.ps1` / `Enable-WLAN.exe`
+### 3.13 `Toggle-NetAdapters-Web-v3.0.5.ps1` / `.exe`
+- 问题：v3.0.4 使用 `Enable-PnpDevice` 恢复 ProblemCode 22 设备级禁用的网卡，在本机报「常规故障」，未能启用；用户要求不做设备级禁用/启用，方法退回 v1.0.2。
+- 修改：基于 v3.0.4，`Invoke-Toggle` 移除 `Enable-PnpDevice` 分支，统一为纯网卡层：
+  `Get-NetAdapter -InterfaceIndex $adapter.Interface` + `Enable-NetAdapter -InputObject` / `Disable-NetAdapter -InputObject`；
+  Wi-Fi 重连条件同步去掉 `'启用设备'`。`Test-DeviceDisabledById` 仅保留于状态字段 `DeviceDisabled`，不参与翻转。
+- 验证：非管理员会话实测 `POST /api/toggle?iface=14` 返回「拒绝访问。」（来自 `Enable-NetAdapter`），确认已不再调用 `Enable-PnpDevice`；语法 0 错误。
+- `Toggle-NetAdapters-Web-v3.0.5.exe` 用 ps2exe 重编译（46,080 字节，`-requireAdmin`）。
+
+### 3.14 `Toggle-NetAdapters-Web-v3.0.6.ps1` / `.exe`
+- 问题：用户实测发现 v3.0.5 退回 v1.0.2 的 `Disable-NetAdapter` 后，禁用仍是物理/设备级禁用（ProblemCode 22、托盘网络功能消失）。确认 `Disable-NetAdapter` 在 Windows 底层本就通过 PnP 禁用设备，与 v1.0.2 是同一机制，无法避免物理禁用；用户已手动启用网卡，并选择协议层软开关方案。
+- 修改（基于 v3.0.5）：
+  - 新增 `Test-ProtocolDisabled`：以 `Get-NetAdapterBinding -ComponentID 'ms_tcpip','ms_tcpip6'` 检查 IPv4/IPv6 绑定是否均关闭，作为「已禁用」判定。
+  - `Get-AdapterInfo` 新增 `ProtocolDisabled` 字段；`Invoke-Toggle` 改调用 `Disable-NetAdapterBinding` / `Enable-NetAdapterBinding` 开关这两个组件，轮询等待协议状态翻转（最长 15 秒）；不再调用任何 `Disable-NetAdapter` / `Enable-NetAdapter` / PnP 设备级命令。
+  - 若网卡已是 ProblemCode 22 设备级禁用，返回「需手动启用」提示，不做协议层操作；无线恢复协议后仍触发 `Connect-Wifi` 自动重连。
+  - 页面：状态显示「已禁用（协议层）」，新增「协议绑定」行，卡片按钮按状态在「禁用此网卡 / 启用此网卡」间切换；顶部「当前已连接」排除协议已禁用的网卡。其余（checkbox 保持、7 秒倒数刷新、数字索引、UAC/浏览器）不变。
+- 验证：语法 0 错误；`Disable/Enable-NetAdapterBinding -WhatIf` 参数正确；`/api/status` 三张物理网卡均返回 `ProtocolDisabled=False`；exe 内嵌脚本与 `requireAdministrator` 清单核对通过（48,128 字节）。
+
+### 3.15 `Toggle-NetAdapters-Web-v3.0.7.ps1` / `.exe`（当前最新版）
+- 需求：用户给出「设置 → 网络和 Internet → 高级网络设置 → 网络适配器」截图（WLAN 显示「启用」按钮即已禁用），要求改为调用设置页同款底层 API，而非协议层绑定直改。
+- 关键对照：截图时实测三张卡 `PnP=OK`、`ProblemCode=0`、`AdminStatus=Up`，仅 WLAN 的 `ms_tcpip`/`ms_tcpip6` 绑定为 False——即设置页「已禁用」状态与「管理状态 Down / 协议绑定均关」对应，且不是设备级物理禁用。
+- 修改（基于 v3.0.6）：
+  - 新增 `Invoke-SetInterfaceAdmin`：调用 `netsh interface set interface "name=<名称>" admin=disabled|enabled`（Netman `INetConnection::Disable/Enable`，与设置页/「网络连接」禁用按钮同源），不再直接调用 `Enable/Disable-NetAdapterBinding`；仍不调用 `Disable-NetAdapter`、PnP 命令。
+  - 新增 `Test-AdapterOff`：以 `AdminStatus=Down` / `Status=Disabled` 或 IPv4+IPv6 绑定均关闭作为「已禁用」判定；`Get-AdapterInfo` 增加 `AdminStatus`、`AdapterOff` 字段。
+  - `Invoke-Toggle` 改为按 `AdapterOff` 决定传 `enabled`/`disabled`，轮询等待状态翻转（最长 15 秒），无线从禁用恢复后仍自动重连 Wi-Fi；对 ProblemCode 22 设备级禁用仍提示手动启用。
+  - 页面：状态显示「已禁用」、新增「管理状态」行、按钮按 `AdapterOff` 在「禁用/启用此网卡」间切换；checkbox 保持、7 秒倒数刷新不变。
+  - 修复 netsh 中文报错在 PowerShell 捕获时乱码的问题：失败时统一给出明确中文提示。
+- 验证：语法 0 错误；`/api/status` 返回 WLAN `AdapterOff=True`（与截图设置页「启用」按钮一致）、其余两张 `False`；非管理员会话调用 `/api/toggle?iface=13` 返回 netsh 提权失败提示，确认调用路径；exe 49,664 字节、内嵌脚本与 `requireAdministrator` 清单核对通过。
+
+### 3.16 `Enable-WLAN.ps1` / `Enable-WLAN.exe`
 - 背景：翻转操作把 WLAN 弄成设备级禁用（ProblemCode 22），`netsh wlan` 报"系统上没有无线接口"，托盘 WLAN 功能消失；工具会话非管理员无法提权恢复。
 - 内容：独立提权脚本，双击弹 UAC，按设备级禁用（`Enable-PnpDevice`）/ 普通禁用（`Enable-NetAdapter`）分别处理，只操作 WLAN 不动以太网。
 - `Enable-WLAN.exe` 为其 ps2exe 打包版（`-requireAdmin`）。
 
-### 3.14 `VSCodeSetup-x64-1.149.0.exe`
+### 3.17 `VSCodeSetup-x64-1.149.0.exe`
 - 需求：本机安装 VS Code。
 - winget 自动安装因会话无管理员权限失败（`--scope machine` 需提权），改为把已下载的安装包复制到桌面手动双击安装。数字签名验证有效。
 
-### 3.15 `patch_eth2.py`（工作区根目录）
+### 3.18 `patch_eth2.py`（工作区根目录）
 - 早期用于二进制补丁生成 eth2 版 exe 的 Python 脚本（定位"以太网"字节、插入" 2"、修正资源长度/RVA/虚拟大小）。
 - 后期已弃用该方式，改为直接编辑 `.ps1` 再用 ps2exe 重编译；此脚本保留作历史参考。
 
@@ -160,5 +188,8 @@ v1.0.2 (原始)
                       └─ checkbox + 批量翻转 + 延迟刷新  →  v3.0.1
                           └─ 翻转时保留 checkbox 勾选  →  v3.0.2
                               └─ 刷新延迟 10s→7s 且改为倒数显示  →  v3.0.3
-                                  └─ 不再过滤 Not Present 网卡，修复只显示 WLAN  →  v3.0.4 (当前)
+                                  └─ 不再过滤 Not Present 网卡，修复只显示 WLAN  →  v3.0.4
+                                      └─ 启用/禁用退回 v1.0.2 纯网卡层方法  →  v3.0.5
+                                          └─ 协议层软开关（TCP/IP 绑定），彻底避免物理禁用  →  v3.0.6
+                                              └─ 设置页同款 Netman 接口（netsh admin=disabled|enabled）  →  v3.0.7 (当前)
 ```

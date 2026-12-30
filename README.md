@@ -2,18 +2,19 @@
 
 基于 PowerShell + 本地 Web 页面的 Windows 网络适配器管理小工具。
 
-双击运行即以管理员权限在本机启动一个本地网页，列出**全部物理网卡**（WLAN / 以太网），支持单卡翻转、勾选批量翻转，并在启用无线网卡后自动重连 Wi‑Fi。最初为绕过 Windows 系统托盘/设备管理器反复开关网卡的麻烦而做，历经多轮迭代，v3.x 已完全通用化，不含任何本机专属的网卡名或 GUID。
+双击运行即以管理员权限在本机启动一个本地网页，列出**全部物理网卡**（WLAN / 以太网），支持单卡翻转、勾选批量翻转，并在恢复无线网卡后自动重连 Wi‑Fi。启用/禁用采用与 Windows「设置 → 网络和 Internet → 高级网络设置 → 网络适配器」页面**同款的 Netman 接口**（`netsh interface set interface ... admin=disabled|enabled`），不做设备管理器层面的物理禁用，系统托盘网络功能不会消失。最初为绕过 Windows 系统托盘/设备管理器反复开关网卡的麻烦而做，历经多轮迭代，v3.x 已完全通用化，不含任何本机专属的网卡名或 GUID。
 
 ---
 
 ## 功能特性
 
 - **自动穷举全部物理网卡**：通过 `Get-NetAdapter -Physical` 枚举，自动排除虚拟适配器和蓝牙 PAN；不写死网卡名称，跨设备通用。
-- **单卡 / 批量翻转**：每张卡片有独立「翻转此网卡」按钮；也可用 checkbox 勾选多张卡后点「翻转选中的网卡」批量操作。
+- **单卡 / 批量翻转**：每张卡片有独立「禁用此网卡 / 启用此网卡」按钮（随状态切换）；也可用 checkbox 勾选多张卡后点「翻转选中的网卡」批量操作。
 - **勾选状态保持**：翻转触发的自动刷新不会重置用户的勾选；checkbox 默认选中且从不为 null。
 - **倒计时自动刷新**：批量翻转后按 7 秒倒数自动刷新页面状态。
-- **Wi‑Fi 自动重连**：启用无线网卡后，扫描可见网络并与已保存的 Wi‑Fi 配置取交集，优先「自动连接」配置逐个尝试关联。
-- **设备级禁用恢复**：能识别设备管理器层面的禁用（ProblemCode 22），用 `Enable-PnpDevice` 恢复，普通 `Enable-NetAdapter` 对此无效。
+- **Wi‑Fi 自动重连**：无线网卡恢复协议后，扫描可见网络并与已保存的 Wi‑Fi 配置取交集，优先「自动连接」配置逐个尝试关联。
+- **设置页同款禁用（不物理禁用）**：通过 `netsh interface set interface ... admin=disabled|enabled` 调用 Netman 接口，与 Windows「设置 → 高级网络设置 → 网络适配器」的「禁用/启用」按钮同源；不调用 `Disable-NetAdapter`、`Disable-PnpDevice`、`pnputil`，不会造成设备级物理禁用（ProblemCode 22）与托盘网络功能消失（v3.0.7 起）。
+- **状态与设置页对齐**：以管理状态 `AdminStatus=Down` / `Status=Disabled` 或 IPv4+IPv6 协议绑定均关闭作为「已禁用」判定，与设置页按钮显示的「启用/禁用」一致；页面同时展示管理状态、协议绑定与设备状态。
 - **健壮的状态识别**：即使网卡因 Windows 更新/驱动重枚举短暂处于 `Not Present` 也会照常列出，不会凭空消失（v3.0.4 修复）。
 - **UAC 提权**：exe 带 `requireAdministrator` 清单，双击即弹 UAC。
 
@@ -22,7 +23,7 @@
 ## 环境要求
 
 - Windows 10 / 11（PowerShell 5.1+）
-- 管理员权限（翻转网卡、操作 PnP 设备所需）
+- 管理员权限（修改 TCP/IP 协议绑定所需，exe 会自动请求 UAC 提权）
 - 无需安装额外软件；`.exe` 为自包含打包版
 
 ---
@@ -31,12 +32,12 @@
 
 ### 推荐：直接运行 exe
 
-双击 **`bin/Toggle-NetAdapters-Web-v3.0.4.exe`**（最新版），弹出 UAC 后确认，程序会在默认浏览器打开本地管理页面，并打印服务地址（关闭黑窗口即停止服务）。
+双击 **`bin/Toggle-NetAdapters-Web-v3.0.7.exe`**（最新版），弹出 UAC 后确认，程序会在默认浏览器打开本地管理页面，并打印服务地址（关闭黑窗口即停止服务）。
 
 ### 运行源码脚本
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\src\Toggle-NetAdapters-Web-v3.0.4.ps1
+powershell -ExecutionPolicy Bypass -File .\src\Toggle-NetAdapters-Web-v3.0.7.ps1
 ```
 
 可选参数：
@@ -48,8 +49,8 @@ powershell -ExecutionPolicy Bypass -File .\src\Toggle-NetAdapters-Web-v3.0.4.ps1
 
 ### 页面操作
 
-1. 页面显示每张物理网卡的状态、IP 地址、接口索引。
-2. 点卡片上的 **「翻转此网卡」** 单独翻转；或勾选若干卡片后点 **「翻转选中的网卡」** 批量翻转。
+1. 页面显示每张物理网卡的管理状态、协议绑定状态、设备状态、IP 地址、接口索引。
+2. 点卡片上的 **「禁用此网卡」/「启用此网卡」** 单独切换；或勾选若干卡片后点 **「翻转选中的网卡」** 批量翻转。
 3. 批量翻转后显示 7 秒倒计时并自动刷新；也可随时点 **「刷新状态」**。
 4. 顶部绿色/红色标签汇总当前已连接的网卡。
 
@@ -75,7 +76,10 @@ networkmanager/
 
 | 文件 | 说明 |
 |---|---|
-| `src/Toggle-NetAdapters-Web-v3.0.4.ps1` / `bin/...v3.0.4.exe` | **当前最新版**：全网卡枚举、批量/单卡翻转、7 秒倒计时刷新、勾选保持、Wi‑Fi 重连、修复 `Not Present` 网卡过滤 |
+| `src/Toggle-NetAdapters-Web-v3.0.7.ps1` / `bin/...v3.0.7.exe` | **当前最新版**：全网卡枚举、批量/单卡设置页同款 Netman 开关、7 秒倒计时刷新、勾选保持、Wi‑Fi 重连；不物理禁用设备 |
+| `src/Toggle-NetAdapters-Web-v3.0.6.ps1` / `bin/...v3.0.6.exe` | 协议层软开关（TCP/IPv4+IPv6 绑定），状态与设置页对齐，不物理禁用 |
+| `src/Toggle-NetAdapters-Web-v3.0.5.ps1` / `bin/...v3.0.5.exe` | 启用/禁用退回 v1.0.2 纯网卡层方法（但 `Disable-NetAdapter` 仍会触发设备级禁用） |
+| `src/Toggle-NetAdapters-Web-v3.0.4.ps1` / `bin/...v3.0.4.exe` | 不再过滤 `Not Present` 物理网卡，修复 Windows 更新后只显示 WLAN |
 | `docs/Toggle-NetAdapters-项目修改日志.md` | 逐文件、逐版本的完整修改记录与踩坑经验 |
 | `src/Enable-WLAN.ps1` / `bin/Enable-WLAN.exe` | 独立提权工具：一键恢复被设备级禁用的 WLAN |
 | `src|bin/Toggle-NetAdapters-Web-v3.0.0`～`v3.0.3` | v3 系列演进版本（通用化 → checkbox/批量 → 勾选保持 → 7 秒倒数刷新） |
@@ -93,16 +97,16 @@ networkmanager/
 - **打包**：`.exe` 由 [ps2exe](https://github.com/MScholtes/PS2EXE) 从 `.ps1` 编译，内嵌脚本资源并带管理员提权清单。
 - **服务**：`HttpListener` 监听 `127.0.0.1`，提供 `/`、`/api/status`、`/api/toggle`（POST）三个端点；前端原生 HTML + JS 通过 `fetch` 交互。
 - **网卡标识**：前后端统一使用数字 `InterfaceIndex` 定位网卡，规避中文网卡名在 URL 参数中编码不稳定的问题。
-- **翻转**：按状态区分普通禁用/启用（`Enable-NetAdapter` / `Disable-NetAdapter`）与设备级禁用（`Enable-PnpDevice`），轮询等待状态真正变化。
+- **翻转（设置页同款 Netman 接口）**：用 `netsh interface set interface "name=<名称>" admin=disabled|enabled` 调用 Netman 的 `INetConnection::Disable/Enable`，与 Windows 设置页「网络适配器」按钮同源；以 `AdminStatus=Down` / `Status=Disabled` 或 IPv4+IPv6 绑定均关闭作为已禁用判定，轮询等待状态真正翻转。不调用 `Disable-NetAdapter`、`Enable-PnpDevice`、`Disable-PnpDevice`、`pnputil`，因此不会进入 ProblemCode 22、托盘网络功能不受影响。若某张卡已在设备管理器层面被禁用（ProblemCode 22），页面会提示手动启用。
 - **无线判断**：通过 `netsh wlan show interfaces` 取无线网卡 GUID 交叉比对，不依赖网卡名称关键字。
 
 ### 从源码重新打包
 
 ```powershell
 Import-Module ps2exe
-ps2exe -inputFile .\src\Toggle-NetAdapters-Web-v3.0.4.ps1 `
-       -outputFile .\bin\Toggle-NetAdapters-Web-v3.0.4.exe `
-       -requireAdmin -title "Toggle NetAdapters v3.0.4" -version "3.0.4.0"
+ps2exe -inputFile .\src\Toggle-NetAdapters-Web-v3.0.7.ps1 `
+       -outputFile .\bin\Toggle-NetAdapters-Web-v3.0.7.exe `
+       -requireAdmin -title "Toggle NetAdapters v3.0.7" -version "3.0.7.0"
 ```
 
 ---
@@ -119,7 +123,10 @@ v1.0.2 原始程序（ps2exe，两张固定网卡）
                       └─ v3.0.1 checkbox + 批量翻转 + 延迟刷新
                           └─ v3.0.2 翻转时保留 checkbox 勾选
                               └─ v3.0.3 刷新延迟 10s→7s 并改为倒数显示
-                                  └─ v3.0.4 不再过滤 Not Present 网卡，修复只显示 WLAN（当前）
+                                  └─ v3.0.4 不再过滤 Not Present 网卡，修复只显示 WLAN
+                                      └─ v3.0.5 启用/禁用退回 v1.0.2 纯网卡层方法，移除设备级操作
+                                          └─ v3.0.6 改用协议层软开关（TCP/IP 绑定），彻底避免物理禁用
+                                              └─ v3.0.7 改用设置页同款 Netman 接口（netsh admin=disabled|enabled）（当前）
 ```
 
 ---
@@ -128,8 +135,9 @@ v1.0.2 原始程序（ps2exe，两张固定网卡）
 
 - **双击后没反应 / 不弹浏览器**：确认已通过 UAC 提权；若 `127.0.0.1` 被系统代理拦截，可检查 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量。
 - **端口被占用**：程序会自动尝试 `8766`～`8770`，以黑窗口打印的地址为准。
-- **某张网卡显示「设备已禁用」但开关无效**：属设备级禁用（ProblemCode 22），最新版会自动走 `Enable-PnpDevice` 恢复；也可运行 `bin/Enable-WLAN.exe`。
-- **Windows 更新后只看到一张网卡**：请升级到 v3.0.4，它不再过滤 `Not Present` 状态的物理网卡。
+- **为什么禁用后设备管理器里仍是「已启用」**：这是 v3.0.7 的设计。它调用与「设置 → 高级网络设置 → 网络适配器」同款的 Netman 接口来禁用逻辑连接，不做设备管理器层面的物理禁用，避免 ProblemCode 22 与托盘网络功能消失；如需物理禁用请到设备管理器操作。
+- **某张网卡显示「设备已禁用」但开关无效**：属设备级禁用（ProblemCode 22，通常是之前用 `Disable-NetAdapter` 造成的），协议层开关无法恢复；请在设备管理器中手动启用，或运行独立的 `bin/Enable-WLAN.exe`（仅针对 WLAN）。
+- **Windows 更新后只看到一张网卡**：请升级到 v3.0.4 及以上，它不再过滤 `Not Present` 状态的物理网卡。
 
 ---
 
