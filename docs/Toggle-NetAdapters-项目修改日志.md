@@ -135,7 +135,7 @@
   - 页面：状态显示「已禁用（协议层）」，新增「协议绑定」行，卡片按钮按状态在「禁用此网卡 / 启用此网卡」间切换；顶部「当前已连接」排除协议已禁用的网卡。其余（checkbox 保持、7 秒倒数刷新、数字索引、UAC/浏览器）不变。
 - 验证：语法 0 错误；`Disable/Enable-NetAdapterBinding -WhatIf` 参数正确；`/api/status` 三张物理网卡均返回 `ProtocolDisabled=False`；exe 内嵌脚本与 `requireAdministrator` 清单核对通过（48,128 字节）。
 
-### 3.15 `Toggle-NetAdapters-Web-v3.0.7.ps1` / `.exe`（当前最新版）
+### 3.15 `Toggle-NetAdapters-Web-v3.0.7.ps1` / `.exe`
 - 需求：用户给出「设置 → 网络和 Internet → 高级网络设置 → 网络适配器」截图（WLAN 显示「启用」按钮即已禁用），要求改为调用设置页同款底层 API，而非协议层绑定直改。
 - 关键对照：截图时实测三张卡 `PnP=OK`、`ProblemCode=0`、`AdminStatus=Up`，仅 WLAN 的 `ms_tcpip`/`ms_tcpip6` 绑定为 False——即设置页「已禁用」状态与「管理状态 Down / 协议绑定均关」对应，且不是设备级物理禁用。
 - 修改（基于 v3.0.6）：
@@ -146,16 +146,26 @@
   - 修复 netsh 中文报错在 PowerShell 捕获时乱码的问题：失败时统一给出明确中文提示。
 - 验证：语法 0 错误；`/api/status` 返回 WLAN `AdapterOff=True`（与截图设置页「启用」按钮一致）、其余两张 `False`；非管理员会话调用 `/api/toggle?iface=13` 返回 netsh 提权失败提示，确认调用路径；exe 49,664 字节、内嵌脚本与 `requireAdministrator` 清单核对通过。
 
-### 3.16 `Enable-WLAN.ps1` / `Enable-WLAN.exe`
+### 3.16 `Toggle-NetAdapters-Web-v3.0.8.ps1` / `.exe`（当前最新版）
+- 需求：用户反馈 v3.0.6 协议层禁用的 bug 导致 TCP/IPv4+IPv6 协议无法恢复、网卡属性页里协议 checkbox 选中后无法保存，附「以太网 2 属性」截图。
+- 诊断：当前三张物理网卡 PnP=`OK` / ProblemCode=0，`ms_tcpip` / `ms_tcpip6` 均为 True（协议已恢复，与截图一致）。但发现 v3.0.7 的实际漏洞：v3.0.6 遗留状态是 `AdminStatus=Up` + 协议绑定关闭，`Test-AdapterOff` 判为「已禁用」，而启用分支只调 `netsh admin=enabled`——当 `AdminStatus` 已是 Up 时 netsh 幂等返回、不会恢复协议绑定，导致反复"启用"无效、属性页勾选保存不住。
+- 修改（基于 v3.0.7）：
+  - `Test-ProtocolDisabled` 由「IPv4+IPv6 均关闭」改为「任一关闭」，避免只关掉一个协议时漏判、无法触发恢复。
+  - `Invoke-Toggle` 启用分支新增协议绑定修复：检查 `ms_tcpip`/`ms_tcpip6`，若存在未启用项则先 `Enable-NetAdapterBinding` 恢复，再调用 `Invoke-SetInterfaceAdmin -State enabled`；动作文案附带「已恢复 TCP/IPv4+IPv6 绑定」。
+  - `Get-AdapterInfo` 中 `AdminStatus` 显式转 `[string]`，修复枚举被 JSON 序列化为数字 `1` 导致页面显示「管理状态: 1」的问题。
+  - 页面文案更新：说明启用时自动修复历史协议绑定；协议行在异常时提示「存在未启用项（启用时自动修复）」。
+- 验证：语法 0 错误；`/api/status` 三张卡 `ProtocolDisabled=False`、`AdapterOff=False`、`AdminStatus=Up`；exe 50,688 字节，内嵌脚本关键函数与 `requireAdministrator` 清单核对通过。README 与版本演进图同步更新。
+
+### 3.17 `Enable-WLAN.ps1` / `Enable-WLAN.exe`
 - 背景：翻转操作把 WLAN 弄成设备级禁用（ProblemCode 22），`netsh wlan` 报"系统上没有无线接口"，托盘 WLAN 功能消失；工具会话非管理员无法提权恢复。
 - 内容：独立提权脚本，双击弹 UAC，按设备级禁用（`Enable-PnpDevice`）/ 普通禁用（`Enable-NetAdapter`）分别处理，只操作 WLAN 不动以太网。
 - `Enable-WLAN.exe` 为其 ps2exe 打包版（`-requireAdmin`）。
 
-### 3.17 `VSCodeSetup-x64-1.149.0.exe`
+### 3.18 `VSCodeSetup-x64-1.149.0.exe`
 - 需求：本机安装 VS Code。
 - winget 自动安装因会话无管理员权限失败（`--scope machine` 需提权），改为把已下载的安装包复制到桌面手动双击安装。数字签名验证有效。
 
-### 3.18 `patch_eth2.py`（工作区根目录）
+### 3.19 `patch_eth2.py`（工作区根目录）
 - 早期用于二进制补丁生成 eth2 版 exe 的 Python 脚本（定位"以太网"字节、插入" 2"、修正资源长度/RVA/虚拟大小）。
 - 后期已弃用该方式，改为直接编辑 `.ps1` 再用 ps2exe 重编译；此脚本保留作历史参考。
 
@@ -191,5 +201,6 @@ v1.0.2 (原始)
                                   └─ 不再过滤 Not Present 网卡，修复只显示 WLAN  →  v3.0.4
                                       └─ 启用/禁用退回 v1.0.2 纯网卡层方法  →  v3.0.5
                                           └─ 协议层软开关（TCP/IP 绑定），彻底避免物理禁用  →  v3.0.6
-                                              └─ 设置页同款 Netman 接口（netsh admin=disabled|enabled）  →  v3.0.7 (当前)
+                                              └─ 设置页同款 Netman 接口（netsh admin=disabled|enabled）  →  v3.0.7
+                                                  └─ 启用时自动修复历史协议绑定异常  →  v3.0.8 (当前)
 ```
