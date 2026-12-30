@@ -1,6 +1,7 @@
 # Toggle-NetAdapters-Web 项目修改日志
 
-> 项目目录：`C:\Users\lukel\WorkBuddy\NICtoggle\`
+> 项目目录：`C:\Users\lukel\Documents\GitHub\networkmanager\`（GitHub 本地仓库；2026-12-31 按类型建立子目录：`src/` 存 .ps1、`bin/` 存 .exe、`dist/` 存 .zip、`docs/` 存本文档、`tools/` 存 .py，README.md 保留在根目录。下文文件描述中的裸文件名均为迁移前的原始文件名，现按类型归入对应子目录。）
+> 历史目录：`C:\Users\lukel\WorkBuddy\NICtoggle\`
 > 记录时间：2026-12-10
 > 迁移记录：原项目文件位于 `C:\Users\lukel\Desktop\`，2026-12-10 全部迁移至本目录（`C:\Users\lukel\WorkBuddy\NICtoggle\`）。下文各文件描述中的路径均为迁移前的原始位置。VS Code 安装包 `VSCodeSetup-x64-1.149.0.exe` 为通用软件、非本项目文件，未随项目迁移，已于 2026-12-10 从桌面删除。
 > 项目性质：.ps1 脚本 + ps2exe 打包的 UAC 提权 exe，用于本机网页化翻转网卡（WLAN / 以太网）状态。
